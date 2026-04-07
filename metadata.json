@@ -1,0 +1,5 @@
+{
+  "name": "LeadFlow AI Orchestrator",
+  "description": "Multi-agent B2B lead generation and nurturing system for Prime Financial Services.",
+  "requestFramePermissions": ["geolocation"]
+}
