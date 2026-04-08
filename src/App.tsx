@@ -43,6 +43,7 @@ export default function App() {
   
   // Gmail State
   const [isGmailConnected, setIsGmailConnected] = useState(false);
+  const [gmailEmail, setGmailEmail] = useState<string | null>(null);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
@@ -50,8 +51,14 @@ export default function App() {
   useEffect(() => {
     fetch('/api/auth/status')
       .then(res => res.json())
-      .then(data => setIsGmailConnected(data.connected))
-      .catch(() => setIsGmailConnected(false));
+      .then(data => {
+        setIsGmailConnected(data.connected);
+        setGmailEmail(data.email);
+      })
+      .catch(() => {
+        setIsGmailConnected(false);
+        setGmailEmail(null);
+      });
   }, []);
 
   // Location Search Debounce
@@ -115,15 +122,22 @@ export default function App() {
     fetch('/api/auth/url')
       .then(res => res.json())
       .then(data => {
-        const popup = window.open(data.url, 'Connect Gmail', `width=${width},height=${height},left=${left},top=${top}`);
+        window.open(data.url, 'Connect Gmail', `width=${width},height=${height},left=${left},top=${top}`);
         
-        const checkPopup = setInterval(() => {
-          if (!popup || popup.closed) {
-            clearInterval(checkPopup);
-            fetch('/api/auth/status')
-              .then(res => res.json())
-              .then(status => setIsGmailConnected(status.connected));
-          }
+        // Poll auth status instead of checking popup.closed (COOP blocks that)
+        let attempts = 0;
+        const pollAuth = setInterval(() => {
+          attempts++;
+          fetch('/api/auth/status')
+            .then(res => res.json())
+            .then(status => {
+              if (status.connected) {
+                clearInterval(pollAuth);
+                setIsGmailConnected(true);
+                setGmailEmail(status.email);
+              }
+            });
+          if (attempts > 60) clearInterval(pollAuth); // Stop after 60s
         }, 1000);
       });
   };
@@ -176,6 +190,7 @@ export default function App() {
       >
         <Header 
           isGmailConnected={isGmailConnected} 
+          gmailEmail={gmailEmail}
           isLaunching={isLaunching} 
           onConnectGmail={handleConnectGmail} 
         />

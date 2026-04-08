@@ -3,11 +3,12 @@ import { Mail, Check } from 'lucide-react';
 
 interface HeaderProps {
   isGmailConnected: boolean;
+  gmailEmail: string | null;
   isLaunching: boolean;
   onConnectGmail: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ isGmailConnected, isLaunching, onConnectGmail }) => {
+export const Header: React.FC<HeaderProps> = ({ isGmailConnected, gmailEmail, isLaunching, onConnectGmail }) => {
   return (
     <header className="flex justify-between items-end mb-10">
       <div>
@@ -25,9 +26,12 @@ export const Header: React.FC<HeaderProps> = ({ isGmailConnected, isLaunching, o
             Connect Gmail
           </button>
         ) : (
-          <div className="flex items-center gap-2 px-4 py-2 bg-emerald-50 border border-emerald-100 rounded-xl text-xs font-bold text-emerald-700">
-            <Check className="w-4 h-4" />
-            Gmail Connected
+          <div className="flex flex-col items-end gap-1">
+            <div className="flex items-center gap-2 px-4 py-2 bg-emerald-50 border border-emerald-100 rounded-xl text-xs font-bold text-emerald-700">
+              <Check className="w-4 h-4" />
+              Gmail Connected
+            </div>
+            {gmailEmail && <span className="text-[10px] text-slate-400 font-medium">{gmailEmail}</span>}
           </div>
         )}
         <div className="flex items-center gap-3 bg-emerald-50 px-4 py-2 rounded-xl border border-emerald-100">

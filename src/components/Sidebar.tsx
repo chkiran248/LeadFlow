@@ -14,7 +14,7 @@ interface SidebarProps {
   isExpanded: boolean;
   onToggle: () => void;
   currentView: string;
-  onViewChange: (view: any) => void;
+  onViewChange: (view: 'dashboard' | 'leads' | 'campaigns' | 'crm') => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ isExpanded, onToggle, currentView, onViewChange }) => {
