@@ -10,6 +10,7 @@ import * as GenAI from "@google/genai";
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1); // Crucial for Express running behind Google Cloud Run
 const PORT = parseInt(process.env.PORT as string) || 3000;
 
 app.use((req, res, next) => {
@@ -24,11 +25,18 @@ if (!GEMINI_API_KEY) {
 }
 const genAI = new GenAI.GoogleGenAI({ apiKey: GEMINI_API_KEY || '' });
 
-const oauth2Client = new google.auth.OAuth2(
-  process.env.GOOGLE_CLIENT_ID,
-  process.env.GOOGLE_CLIENT_SECRET,
-  '' // Redirect URI will be set per request
-);
+// OAuth Configuration Helper
+function getOAuthClient(req: any) {
+  const hostVal = req.headers['x-forwarded-host'] || req.get('host');
+  const rawProto = req.headers['x-forwarded-proto'];
+  const protocolVal = (Array.isArray(rawProto) ? rawProto[0] : (rawProto as string)?.split(',')[0]) || (hostVal?.includes('localhost') || hostVal?.includes('127.0.0.1') ? 'http' : 'https');
+  const redirectUri = `${protocolVal}://${hostVal}/auth/callback`.replace(/([^:]\/)\/+/g, "$1");
+  return new google.auth.OAuth2(
+    process.env.GOOGLE_CLIENT_ID,
+    process.env.GOOGLE_CLIENT_SECRET,
+    redirectUri
+  );
+}
 
 app.use(express.json());
 app.use(cookieParser());
@@ -37,7 +45,7 @@ app.use(session({
   resave: true,
   saveUninitialized: true,
   cookie: {
-    secure: false, // Set to true only for https
+    secure: process.env.NODE_ENV === 'production', 
     sameSite: 'lax', 
     httpOnly: true,
     maxAge: 24 * 60 * 60 * 1000
@@ -175,18 +183,13 @@ app.post('/api/gemini/draft-email', async (req, res) => {
 
 // --- API Routes ---
 app.get('/api/auth/url', (req, res) => {
-  const hostVal = req.get('host');
-  const protocolVal = req.headers['x-forwarded-proto'] || (hostVal?.includes('localhost') || hostVal?.includes('127.0.0.1') ? 'http' : 'https');
-  const redirectUri = `${protocolVal}://${hostVal}/auth/callback`.replace(/([^:]\/)\/+/g, "$1");
-  console.log(`[DEBUG] Final Redirect URI: ${redirectUri}`);
-  
+  const oauth2Client = getOAuthClient(req);
   const url = oauth2Client.generateAuthUrl({
     access_type: 'offline',
     scope: [
       'https://www.googleapis.com/auth/gmail.modify',
       'https://www.googleapis.com/auth/userinfo.email'
     ],
-    redirect_uri: redirectUri,
     prompt: 'consent'
   });
   res.json({ url });
@@ -194,15 +197,10 @@ app.get('/api/auth/url', (req, res) => {
 
 app.get('/auth/callback', async (req, res) => {
   const { code } = req.query;
-  const hostVal = req.get('host');
-  const protocolVal = req.headers['x-forwarded-proto'] || (hostVal?.includes('localhost') || hostVal?.includes('127.0.0.1') ? 'http' : 'https');
-  const redirectUri = `${protocolVal}://${hostVal}/auth/callback`.replace(/([^:]\/)\/+/g, "$1");
+  const oauth2Client = getOAuthClient(req);
 
   try {
-    const { tokens } = await oauth2Client.getToken({
-      code: code as string,
-      redirect_uri: redirectUri
-    });
+    const { tokens } = await oauth2Client.getToken(code as string);
     (req.session as any).tokens = tokens;
     res.send('<html><body><script>window.close();</script>Authentication successful! You can close this window.</body></html>');
   } catch (error) {
@@ -216,6 +214,7 @@ app.get('/api/auth/status', async (req, res) => {
   if (!tokens) return res.json({ connected: false, email: null });
 
   try {
+    const oauth2Client = getOAuthClient(req);
     oauth2Client.setCredentials(tokens);
     const oauth2 = google.oauth2({ version: 'v2', auth: oauth2Client });
     const userInfo = await oauth2.userinfo.get();
@@ -234,6 +233,7 @@ app.post('/api/gmail/save-draft', async (req, res) => {
   if (!tokens) return res.status(401).json({ error: 'Not authenticated' });
 
   const { to, subject, body } = req.body;
+  const oauth2Client = getOAuthClient(req);
   oauth2Client.setCredentials(tokens);
   const gmail = google.gmail({ version: 'v1', auth: oauth2Client });
 
